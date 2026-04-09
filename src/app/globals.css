@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #1A1614;
+    color: #F5F2ED;
+    font-family: 'Manrope', sans-serif;
+    overflow-x: hidden;
+  }
+
+  ::-webkit-scrollbar {
+    width: 0px;
+    background: transparent;
+  }
+
+  ::selection {
+    background-color: #CC8800;
+    color: #1A1614;
+  }
+}
+
+@layer components {
+  .input-field {
+    @apply bg-surface border border-outline-variant px-3 py-2 text-on-surface placeholder-outline focus:outline-none focus:border-primary;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-on-primary font-label font-bold uppercase tracking-[0.2em] px-10 py-5 hover:scale-105 transition-transform duration-300 disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply border border-primary/30 text-primary font-label uppercase tracking-widest text-xs px-6 py-2 hover:bg-primary hover:text-on-primary transition-all duration-200;
+  }
+}
