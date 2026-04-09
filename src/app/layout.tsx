@@ -20,9 +20,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: 'theList | The Rating is the Rank',
+  title: 'theRank | Your rank is your rating',
   description:
-    'A review site where the list is the rating. No stars, no numbers — just where it lands.',
+    'A review site where your rank is your rating. No stars, no numbers — just where it lands.',
 };
 
 export default function RootLayout({

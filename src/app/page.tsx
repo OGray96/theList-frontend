@@ -55,7 +55,7 @@ export default async function HomePage() {
         <section className="min-h-[600px] md:min-h-[921px] flex flex-col justify-center px-4 sm:px-8 md:px-24 py-20 relative overflow-hidden">
           <div className="z-10 max-w-5xl">
             <h1 className="text-7xl md:text-[10rem] font-headline italic leading-[0.85] tracking-tight mb-8">
-              the List is <br />
+              the Rank is <br />
               <span className="text-primary">the rating.</span>
             </h1>
             <p className="text-xl md:text-2xl font-light text-on-surface-variant max-w-xl leading-relaxed mb-12">
@@ -286,7 +286,7 @@ export default async function HomePage() {
 
       <footer className="w-full flex flex-col items-center gap-8 border-t border-outline-variant/20 bg-surface-container-lowest p-12">
         <div className="flex flex-col md:flex-row gap-12 items-center">
-          <span className="font-headline italic text-primary text-xl">theList</span>
+          <span className="font-headline italic text-primary text-xl">theRank</span>
           <Link
             href="/auth/login"
             className="font-label uppercase tracking-[0.2em] text-[10px] text-outline hover:text-primary transition-all"
@@ -301,7 +301,7 @@ export default async function HomePage() {
           </Link>
         </div>
         <p className="font-label uppercase tracking-[0.2em] text-[10px] text-outline">
-          © THELIST. ALL RIGHTS RESERVED.
+          © THERANK. ALL RIGHTS RESERVED.
         </p>
       </footer>
     </>

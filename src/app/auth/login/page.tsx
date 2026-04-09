@@ -36,7 +36,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-12 text-center">
-          <span className="text-4xl font-headline italic text-primary">theList</span>
+          <span className="text-4xl font-headline italic text-primary">theRank</span>
           <p className="text-outline text-sm font-label uppercase tracking-widest mt-2">
             Sign in
           </p>
@@ -83,7 +83,7 @@ export default function LoginPage() {
         <p className="text-center text-outline text-xs font-label uppercase tracking-widest mt-8">
           No account?{' '}
           <Link href="/auth/register" className="text-primary hover:text-on-surface transition-colors">
-            Join theList
+            Join theRank
           </Link>
         </p>
       </div>

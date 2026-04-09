@@ -32,7 +32,7 @@ export default function Navbar() {
             className="text-2xl font-headline italic text-primary tracking-tight"
             onClick={() => setMenuOpen(false)}
           >
-            theList
+            theRank
           </Link>
           <div className="hidden md:flex gap-8 items-center">
             {NAV_LINKS.map((link) => (

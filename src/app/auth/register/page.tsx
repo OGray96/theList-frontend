@@ -44,7 +44,7 @@ export default function RegisterPage() {
     <div className="min-h-screen flex items-center justify-center px-4 py-16">
       <div className="w-full max-w-sm">
         <div className="mb-12 text-center">
-          <span className="text-4xl font-headline italic text-primary">theList</span>
+          <span className="text-4xl font-headline italic text-primary">theRank</span>
           <p className="text-outline text-sm font-label uppercase tracking-widest mt-2">
             Create your account
           </p>
@@ -61,7 +61,7 @@ export default function RegisterPage() {
             <label className={labelClass}>
               Username{' '}
               <span className="text-outline-variant normal-case tracking-normal">
-                (your list URL: theList/username)
+                (your list URL: therank.co/username)
               </span>
             </label>
             <input

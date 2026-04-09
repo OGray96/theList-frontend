@@ -11,7 +11,7 @@ function VerifyEmailContent() {
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-16">
       <div className="w-full max-w-sm text-center">
-        <span className="text-4xl font-headline italic text-primary mb-8 block">theList</span>
+        <span className="text-4xl font-headline italic text-primary mb-8 block">theRank</span>
 
         {success ? (
           <>
