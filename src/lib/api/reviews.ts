@@ -24,7 +24,7 @@ export const reviewsApi = {
 
   create: (data: {
     contentItemId: string;
-    body: string;
+    body?: string;
     dateReviewed: string;
     position?: number;
   }) => api.post<Review>('/reviews', data),
