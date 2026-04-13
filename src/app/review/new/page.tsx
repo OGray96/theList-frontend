@@ -7,48 +7,43 @@ import { ContentItem, ContentType, ListEntry } from '@/types';
 import { contentApi, ExternalResult } from '@/lib/api/content';
 import { reviewsApi } from '@/lib/api/reviews';
 import { listApi } from '@/lib/api/list';
-import { getGenresForType } from '@/lib/genres';
 
-type Step = 'details' | 'placement';
+type Step = 'write' | 'place';
 
 type SearchResult =
   | { source: 'local'; item: ContentItem }
   | { source: 'external'; item: ExternalResult };
 
-const TYPE_OPTIONS = [
-  { value: ContentType.MOVIE, label: 'Film' },
-  { value: ContentType.TV, label: 'TV Show' },
-  { value: ContentType.VIDEO_GAME, label: 'Video Game' },
-];
-
-const inputClass =
-  'w-full bg-surface border border-outline-variant px-4 py-3 text-on-surface placeholder-outline focus:outline-none focus:border-primary font-body text-sm';
-const labelClass =
-  'block font-label uppercase tracking-widest text-xs text-outline mb-2';
+const TYPE_LABELS: Record<ContentType, string> = {
+  [ContentType.MOVIE]: 'Film',
+  [ContentType.TV]: 'TV',
+  [ContentType.VIDEO_GAME]: 'Game',
+};
 
 export default function NewReviewPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
-  const [step, setStep] = useState<Step>('details');
+  const [step, setStep] = useState<Step>('write');
 
-  // Form fields
+  // Content selection
   const [title, setTitle] = useState('');
-  const [type, setType] = useState<ContentType>(ContentType.MOVIE);
-  const [releaseYear, setReleaseYear] = useState(new Date().getFullYear());
-  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
-  const [coverImageUrl, setCoverImageUrl] = useState('');
-  const [body, setBody] = useState('');
-  const [dateWatched, setDateWatched] = useState(
-    new Date().toISOString().split('T')[0],
-  );
+  const [contentType, setContentType] = useState<ContentType>(ContentType.MOVIE);
+  const [matchedContent, setMatchedContent] = useState<ContentItem | null>(null);
+  const [externalResult, setExternalResult] = useState<ExternalResult | null>(null);
+  const [locked, setLocked] = useState(false);
 
   // Search
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
-  const [matchedContent, setMatchedContent] = useState<ContentItem | null>(null);
-  const [fieldsLocked, setFieldsLocked] = useState(false);
+  const [searching, setSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const searchRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Review fields
+  const [body, setBody] = useState('');
+  const [dateWatched, setDateWatched] = useState(new Date().toISOString().split('T')[0]);
 
   // Placement
   const [currentList, setCurrentList] = useState<ListEntry[]>([]);
@@ -61,114 +56,106 @@ export default function NewReviewPage() {
     if (!loading && !user) router.replace('/auth/login');
   }, [user, loading, router]);
 
-  // Search both local DB and external API as user types
+  // Debounced search
   useEffect(() => {
-    if (!title.trim() || fieldsLocked) {
+    if (!title.trim() || locked) {
       setSearchResults([]);
       setShowDropdown(false);
+      setSearching(false);
       return;
     }
+    setSearching(true);
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
       try {
         const [local, external] = await Promise.allSettled([
-          contentApi.search({ search: title, type }),
-          contentApi.searchExternal(title, type),
+          contentApi.search({ search: title }),
+          contentApi.searchExternal(title, contentType),
         ]);
-
         const results: SearchResult[] = [];
-        if (local.status === 'fulfilled') {
-          local.value.slice(0, 3).forEach((item) =>
-            results.push({ source: 'local', item }),
-          );
-        }
-        if (external.status === 'fulfilled') {
-          external.value.slice(0, 6).forEach((item) =>
-            results.push({ source: 'external', item }),
-          );
-        }
+        if (local.status === 'fulfilled')
+          local.value.slice(0, 3).forEach((item) => results.push({ source: 'local', item }));
+        if (external.status === 'fulfilled')
+          external.value.slice(0, 6).forEach((item) => results.push({ source: 'external', item }));
         setSearchResults(results);
         setShowDropdown(results.length > 0);
       } catch {
         setSearchResults([]);
+      } finally {
+        setSearching(false);
       }
-    }, 400);
-  }, [title, type, fieldsLocked]);
+    }, 350);
+  }, [title, locked, contentType]);
 
-  // Clear genres when type changes
+  // Close dropdown on outside click
   useEffect(() => {
-    if (!fieldsLocked) setSelectedGenres([]);
-  }, [type, fieldsLocked]);
+    const handler = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node))
+        setShowDropdown(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
-  const selectLocalContent = (item: ContentItem) => {
+  const selectLocal = (item: ContentItem) => {
     setMatchedContent(item);
+    setExternalResult(null);
     setTitle(item.title);
-    setType(item.type);
-    setReleaseYear(item.releaseYear);
-    setSelectedGenres(item.genres.map((g) => g.name));
-    setCoverImageUrl(item.coverImageUrl ?? '');
-    setFieldsLocked(true);
+    setContentType(item.type);
+    setLocked(true);
     setShowDropdown(false);
-    setSearchResults([]);
+    setTimeout(() => textareaRef.current?.focus(), 80);
   };
 
-  const selectExternalResult = (result: ExternalResult) => {
-    setMatchedContent(null); // will be created on submit
+  const selectExternal = (result: ExternalResult) => {
+    setMatchedContent(null);
+    setExternalResult(result);
     setTitle(result.title);
-    setType(result.type);
-    setReleaseYear(result.releaseYear ?? new Date().getFullYear());
-    setSelectedGenres(result.genres);
-    setCoverImageUrl(result.coverImageUrl ?? '');
-    setFieldsLocked(true);
+    setContentType(result.type);
+    setLocked(true);
     setShowDropdown(false);
-    setSearchResults([]);
+    setTimeout(() => textareaRef.current?.focus(), 80);
   };
 
   const clearSelection = () => {
     setMatchedContent(null);
-    setFieldsLocked(false);
+    setExternalResult(null);
+    setLocked(false);
     setTitle('');
-    setSelectedGenres([]);
-    setCoverImageUrl('');
+    setSearchResults([]);
   };
 
-  const toggleGenre = (genre: string) => {
-    if (fieldsLocked) return;
-    setSelectedGenres((prev) =>
-      prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre],
-    );
-  };
-
-  const handleDetailsSubmit = async (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !body.trim()) return;
+    if (!locked) return;
     setError('');
     setSubmitting(true);
-
     try {
       let contentItem = matchedContent;
-      if (!contentItem) {
+      if (!contentItem && externalResult) {
         contentItem = await contentApi.create({
-          title: title.trim(),
-          type,
-          releaseYear,
-          genres: selectedGenres,
-          coverImageUrl: coverImageUrl.trim() || undefined,
+          title: externalResult.title,
+          type: externalResult.type,
+          releaseYear: externalResult.releaseYear ?? new Date().getFullYear(),
+          genres: externalResult.genres,
+          coverImageUrl: externalResult.coverImageUrl ?? undefined,
+          description: externalResult.description ?? undefined,
         });
       }
+      if (!contentItem) throw new Error('Please select a title from the search results.');
 
       const review = await reviewsApi.create({
         contentItemId: contentItem.id,
-        body,
+        body: body.trim() || undefined,
         dateReviewed: dateWatched,
       });
 
       setCreatedReviewId(review.id);
       const list = await listApi.getUserList(user!.username);
       setCurrentList(list);
-      setStep('placement');
+      setStep('place');
     } catch (err: any) {
-      setError(err.message || 'Something went wrong');
+      setError(err.message || 'Something went wrong. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -178,7 +165,7 @@ export default function NewReviewPage() {
     if (!createdReviewId) return;
     setSubmitting(true);
     try {
-      const typeList = currentList.filter((e) => e.contentItem.type === type);
+      const typeList = currentList.filter((e) => e.contentItem.type === contentType);
       const entryToMove = typeList.find((e) => e.review?.id === createdReviewId);
       if (entryToMove && targetPosition !== typeList.length) {
         const withoutNew = typeList.filter((e) => e.id !== entryToMove.id);
@@ -189,350 +176,500 @@ export default function NewReviewPage() {
         ];
         await listApi.reorder(reordered.map((e) => e.id));
       }
-      router.push(`/review/${createdReviewId}`);
+      router.push(`/${user!.username}`);
     } catch (err: any) {
       setError(err.message || 'Failed to place in list');
-    } finally {
       setSubmitting(false);
     }
   };
 
   if (loading) return null;
 
-  const availableGenres = getGenresForType(type);
-
-  // ── STEP 2: Placement ─────────────────────────────────────────────────────
-  if (step === 'placement') {
-    const typeList = currentList.filter((e) => e.contentItem.type === type);
-    const typeListWithoutNew = typeList.filter((e) => e.review?.id !== createdReviewId);
-    const typeLabel = TYPE_OPTIONS.find((o) => o.value === type)?.label ?? type;
+  // ── STEP 2: Placement ───────────────────────────────────────────────────────
+  if (step === 'place') {
+    const typeList = currentList.filter((e) => e.contentItem.type === contentType);
+    const withoutNew = typeList.filter((e) => e.review?.id !== createdReviewId);
+    const typeLabel = TYPE_LABELS[contentType];
+    const cover = matchedContent?.coverImageUrl ?? externalResult?.coverImageUrl;
 
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-8 py-16">
-        <div className="mb-12">
-          <span className="font-label uppercase tracking-[0.3em] text-xs text-primary mb-3 block">
-            Step 2 of 2
-          </span>
-          <h1 className="text-5xl font-headline italic text-on-surface mb-3">
-            Where does it go?
-          </h1>
-          <p className="text-on-surface-variant">
-            Rank{' '}
-            <span className="text-on-surface font-semibold">&ldquo;{title}&rdquo;</span>{' '}
-            among your {typeLabel} list.
-          </p>
-        </div>
+      <PlacementStep
+        title={title}
+        typeLabel={typeLabel}
+        cover={cover ?? null}
+        list={withoutNew}
+        totalCount={typeList.length}
+        submitting={submitting}
+        error={error}
+        onPlace={handlePlacement}
+        onSkip={() => router.push(`/${user!.username}`)}
+      />
+    );
+  }
 
+  // ── STEP 1: Write ───────────────────────────────────────────────────────────
+  const selectedCover = matchedContent?.coverImageUrl ?? externalResult?.coverImageUrl;
+  const selectedYear = matchedContent?.releaseYear ?? externalResult?.releaseYear;
+  const selectedType = matchedContent?.type ?? externalResult?.type;
+
+  return (
+    <div className="min-h-screen">
+      <div className="border-b border-outline-variant/20">
+        <div className="max-w-2xl mx-auto px-4 sm:px-8 py-8">
+          <p className="font-label uppercase tracking-[0.3em] text-xs text-secondary mb-2">
+            New Entry
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-headline italic text-on-surface">
+            What did you watch?
+          </h1>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="max-w-2xl mx-auto px-4 sm:px-8 py-8">
         {error && (
           <div className="bg-error/10 border border-error/30 text-error px-4 py-3 mb-6 text-sm font-label">
             {error}
           </div>
         )}
 
-        <div>
-          <InsertButton label="Insert at #1 (top)" onClick={() => handlePlacement(1)} disabled={submitting} />
-          {typeListWithoutNew.map((entry, index) => (
-            <div key={entry.id}>
-              <div className="flex items-center gap-4 py-3 px-4 border-t border-outline-variant/10">
-                <span className="font-mono text-sm text-outline w-8 text-right shrink-0">
-                  {entry.position}
-                </span>
-                {entry.contentItem.coverImageUrl && (
-                  <img
-                    src={entry.contentItem.coverImageUrl}
-                    alt=""
-                    className="w-6 h-9 object-cover opacity-60 shrink-0"
-                  />
-                )}
-                <div>
-                  <p className="text-on-surface font-medium">{entry.contentItem.title}</p>
-                  <p className="text-outline text-xs font-label uppercase tracking-widest mt-0.5">
-                    {entry.contentItem.releaseYear}
-                  </p>
+        {/* ── Title search ── */}
+        <div className="pb-8 border-b border-outline-variant/10">
+          {locked ? (
+            <div className="flex items-center gap-4 p-4 bg-surface-container border border-outline-variant/20">
+              {selectedCover ? (
+                <img src={selectedCover} alt="" className="w-12 object-cover shrink-0" style={{ height: '68px' }} />
+              ) : (
+                <div className="w-12 shrink-0 bg-surface flex items-center justify-center" style={{ height: '68px' }}>
+                  <span className="material-symbols-outlined text-outline opacity-40 text-2xl">movie</span>
                 </div>
-              </div>
-              <InsertButton
-                label={`Insert at #${index + 2}`}
-                onClick={() => handlePlacement(index + 2)}
-                disabled={submitting}
-              />
-            </div>
-          ))}
-          {typeListWithoutNew.length === 0 && (
-            <div className="py-8 text-center text-outline font-label text-sm uppercase tracking-widest border-t border-outline-variant/10">
-              No {typeLabel} entries yet — this will be #1
-            </div>
-          )}
-        </div>
-
-        <div className="mt-8 pt-8 border-t border-outline-variant/20">
-          <button
-            onClick={() => router.push(`/review/${createdReviewId}`)}
-            disabled={submitting}
-            className="font-label uppercase tracking-widest text-xs text-outline hover:text-primary transition-colors disabled:opacity-50"
-          >
-            {typeListWithoutNew.length === 0
-              ? 'Confirm as #1 →'
-              : `Keep at #${typeList.length} (end of ${typeLabel} list) →`}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ── STEP 1: Details ────────────────────────────────────────────────────────
-  return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-8 py-16">
-      <div className="mb-12">
-        <span className="font-label uppercase tracking-[0.3em] text-xs text-primary mb-3 block">
-          Step 1 of 2
-        </span>
-        <h1 className="text-5xl font-headline italic text-on-surface">
-          Add to the List
-        </h1>
-      </div>
-
-      <form onSubmit={handleDetailsSubmit} className="space-y-8">
-        {error && (
-          <div className="bg-error/10 border border-error/30 text-error px-4 py-3 text-sm font-label">
-            {error}
-          </div>
-        )}
-
-        {/* Title search */}
-        <div>
-          <label className={labelClass}>Title</label>
-          {fieldsLocked ? (
-            <div className="flex items-center gap-3 border border-primary/50 bg-surface px-4 py-3">
-              <div className="flex-1">
-                <p className="text-on-surface font-medium">{title}</p>
-                <p className="text-xs text-outline font-label uppercase tracking-widest mt-0.5">
-                  {type} · {releaseYear}
-                  {matchedContent ? ' · from library' : ' · from external database'}
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="font-headline italic text-on-surface text-xl leading-tight truncate">{title}</p>
+                <p className="font-label uppercase tracking-widest text-xs text-outline mt-1">
+                  {selectedYear && `${selectedYear} · `}
+                  {selectedType && TYPE_LABELS[selectedType]}
+                  {matchedContent && <span className="text-primary ml-2">· in library</span>}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={clearSelection}
-                className="text-xs font-label uppercase tracking-widest text-outline hover:text-primary transition-colors"
+                className="shrink-0 font-label uppercase tracking-widest text-xs text-outline hover:text-on-surface transition-colors px-3 py-1 border border-outline-variant/30 hover:border-outline"
               >
                 Change
               </button>
             </div>
           ) : (
-            <div className="relative">
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
-                required
-                placeholder="Start typing a title..."
-                className={inputClass}
-                autoComplete="off"
-              />
-              {showDropdown && searchResults.length > 0 && (
-                <div className="absolute z-20 top-full left-0 right-0 bg-surface-container border border-outline-variant shadow-2xl max-h-80 overflow-y-auto">
-                  {searchResults.map((result, i) => {
-                    const isLocal = result.source === 'local';
-                    const item = result.item;
-                    const itemTitle = isLocal
-                      ? (item as ContentItem).title
-                      : (item as ExternalResult).title;
-                    const itemYear = isLocal
-                      ? (item as ContentItem).releaseYear
-                      : (item as ExternalResult).releaseYear;
-                    const poster = isLocal
-                      ? (item as ContentItem).coverImageUrl
-                      : (item as ExternalResult).coverImageUrl;
+            <div ref={searchRef} className="relative">
+              <div className="relative">
+                <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-outline text-xl leading-none pointer-events-none">
+                  search
+                </span>
+                {searching && (
+                  <span className="absolute right-4 top-1/2 -translate-y-1/2 font-label text-xs text-outline animate-pulse">
+                    Searching…
+                  </span>
+                )}
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
+                  placeholder="Search films, TV shows, games..."
+                  autoComplete="off"
+                  autoFocus
+                  className="w-full bg-surface border border-outline-variant pl-12 pr-4 py-4 text-on-surface placeholder-outline focus:outline-none focus:border-primary font-body text-base"
+                />
+              </div>
+              <div className="flex items-center gap-2 mt-3">
+                {([ContentType.MOVIE, ContentType.TV, ContentType.VIDEO_GAME] as ContentType[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setContentType(t)}
+                    className={`font-label uppercase tracking-widest text-xs px-3 py-1.5 border transition-colors ${
+                      contentType === t
+                        ? 'bg-primary border-primary text-on-primary'
+                        : 'border-outline-variant text-outline hover:border-outline hover:text-on-surface-variant'
+                    }`}
+                  >
+                    {TYPE_LABELS[t]}
+                  </button>
+                ))}
+              </div>
 
+              {showDropdown && searchResults.length > 0 && (
+                <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-[#1A1614] border border-outline-variant/40 shadow-2xl max-h-80 overflow-y-auto">
+                  {searchResults.some((r) => r.source === 'local') && (
+                    <p className="px-4 py-2 font-label uppercase tracking-widest text-[10px] text-secondary border-b border-outline-variant/10">
+                      In Library
+                    </p>
+                  )}
+                  {searchResults.filter((r) => r.source === 'local').map((result, i) => {
+                    const item = result.item as ContentItem;
                     return (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() =>
-                          isLocal
-                            ? selectLocalContent(item as ContentItem)
-                            : selectExternalResult(item as ExternalResult)
-                        }
-                        className="w-full text-left px-4 py-3 hover:bg-surface-container-high transition-colors border-b border-outline-variant/10 last:border-0 flex items-center gap-3"
-                      >
-                        {poster && (
-                          <img
-                            src={poster}
-                            alt=""
-                            className="w-8 h-12 object-cover shrink-0 opacity-80"
-                          />
-                        )}
+                      <button key={`local-${i}`} type="button" onClick={() => selectLocal(item)}
+                        className="w-full text-left px-4 py-3 hover:bg-surface-container transition-colors border-b border-outline-variant/10 last:border-0 flex items-center gap-3">
+                        {item.coverImageUrl
+                          ? <img src={item.coverImageUrl} alt="" className="w-8 h-11 object-cover shrink-0 opacity-80" />
+                          : <div className="w-8 h-11 bg-surface-container shrink-0" />}
                         <div className="min-w-0">
-                          <p className="text-on-surface font-medium truncate">{itemTitle}</p>
-                          <p className="text-outline text-xs font-label uppercase tracking-widest">
-                            {itemYear ?? '—'}
-                            {isLocal && (
-                              <span className="ml-2 text-primary">· in library</span>
-                            )}
+                          <p className="text-on-surface font-headline italic truncate">{item.title}</p>
+                          <p className="text-outline text-xs font-label uppercase tracking-widest mt-0.5">
+                            {item.releaseYear} · {TYPE_LABELS[item.type]}
                           </p>
                         </div>
                       </button>
                     );
                   })}
+                  {searchResults.some((r) => r.source === 'external') && (
+                    <p className="px-4 py-2 font-label uppercase tracking-widest text-[10px] text-outline border-b border-outline-variant/10 border-t border-outline-variant/10">
+                      From Database
+                    </p>
+                  )}
+                  {searchResults.filter((r) => r.source === 'external').map((result, i) => {
+                    const item = result.item as ExternalResult;
+                    return (
+                      <button key={`ext-${i}`} type="button" onClick={() => selectExternal(item)}
+                        className="w-full text-left px-4 py-3 hover:bg-surface-container transition-colors border-b border-outline-variant/10 last:border-0 flex items-center gap-3">
+                        {item.coverImageUrl
+                          ? <img src={item.coverImageUrl} alt="" className="w-8 h-11 object-cover shrink-0 opacity-80" />
+                          : <div className="w-8 h-11 bg-surface-container shrink-0" />}
+                        <div className="min-w-0">
+                          <p className="text-on-surface font-headline italic truncate">{item.title}</p>
+                          <p className="text-outline text-xs font-label uppercase tracking-widest mt-0.5">
+                            {item.releaseYear ?? '—'} · {TYPE_LABELS[item.type]}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  <div className="px-4 py-3 border-t border-outline-variant/10">
+                    <p className="text-outline text-xs font-label">
+                      Not seeing it?{' '}
+                      <a href="/admin" className="text-primary hover:text-on-surface transition-colors">
+                        Add it to the library
+                      </a>
+                    </p>
+                  </div>
                 </div>
+              )}
+              {!searching && title.trim().length > 1 && searchResults.length === 0 && !showDropdown && (
+                <p className="mt-3 text-outline text-xs font-label">
+                  Nothing found.{' '}
+                  <a href="/admin" className="text-primary hover:text-on-surface transition-colors">
+                    Add it to the library →
+                  </a>
+                </p>
               )}
             </div>
           )}
         </div>
 
-        {/* Type + Year — only editable if not locked */}
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className={labelClass}>Type</label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as ContentType)}
-              disabled={fieldsLocked}
-              className={`${inputClass} appearance-none cursor-pointer disabled:opacity-60`}
-            >
-              {TYPE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
+        {/* ── Review body (optional) ── */}
+        <div className="py-8 border-b border-outline-variant/10">
+          <div className="flex items-baseline justify-between mb-4">
+            <label className="font-label uppercase tracking-[0.3em] text-xs text-secondary">
+              Your Review
+            </label>
+            <span className="font-label text-xs text-outline">Optional</span>
           </div>
-          <div>
-            <label className={labelClass}>Release Year</label>
-            <input
-              type="number"
-              value={releaseYear}
-              onChange={(e) => setReleaseYear(parseInt(e.target.value))}
-              required
-              disabled={fieldsLocked}
-              min={1888}
-              max={new Date().getFullYear() + 5}
-              className={`${inputClass} disabled:opacity-60`}
-            />
-          </div>
-        </div>
-
-        {/* Genres */}
-        <div>
-          <label className={labelClass}>
-            Genres{' '}
-            <span className="text-outline-variant normal-case tracking-normal">
-              (select all that apply)
-            </span>
-          </label>
-          <div className="flex flex-wrap gap-2 mt-1">
-            {availableGenres.map((genre) => (
-              <button
-                key={genre}
-                type="button"
-                onClick={() => toggleGenre(genre)}
-                disabled={fieldsLocked && !selectedGenres.includes(genre)}
-                className={`px-3 py-1.5 text-xs font-label uppercase tracking-widest border transition-colors ${
-                  selectedGenres.includes(genre)
-                    ? 'bg-primary border-primary text-on-primary'
-                    : 'border-outline-variant text-outline hover:border-on-surface-variant hover:text-on-surface-variant disabled:opacity-40 disabled:cursor-not-allowed'
-                }`}
-              >
-                {genre}
-              </button>
-            ))}
-          </div>
-          {fieldsLocked && (
-            <p className="text-xs text-outline font-label mt-2">
-              Auto-filled from database. Click &ldquo;Change&rdquo; above to edit.
+          <textarea
+            ref={textareaRef}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={8}
+            placeholder={locked ? `What did you think of ${title}? (you can add this later)` : 'Select a title above first…'}
+            disabled={!locked}
+            className="w-full bg-transparent border-0 text-on-surface placeholder-outline/40 focus:outline-none font-body text-base leading-relaxed resize-none disabled:opacity-30 disabled:cursor-not-allowed"
+          />
+          {body.length > 0 && (
+            <p className="text-outline text-xs font-label mt-1 text-right">
+              {body.split(/\s+/).filter(Boolean).length} words
             </p>
           )}
         </div>
 
-        {/* Cover image */}
-        {!fieldsLocked && (
-          <div>
-            <label className={labelClass}>
-              Cover Image URL{' '}
-              <span className="text-outline-variant normal-case tracking-normal">(optional)</span>
-            </label>
-            <input
-              type="url"
-              value={coverImageUrl}
-              onChange={(e) => setCoverImageUrl(e.target.value)}
-              placeholder="https://..."
-              className={inputClass}
-            />
-          </div>
-        )}
-
-        {coverImageUrl && (
-          <div className="flex items-center gap-4">
-            <img
-              src={coverImageUrl}
-              alt="Cover preview"
-              className="w-16 h-24 object-cover opacity-80"
-            />
-            <p className="text-xs text-outline font-label uppercase tracking-widest">
-              Cover preview
-            </p>
-          </div>
-        )}
-
-        <div className="border-t border-outline-variant/20 pt-8 space-y-6">
-          <div>
-            <label className={labelClass}>Your Review</label>
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              required
-              rows={8}
-              placeholder="Write your thoughts..."
-              className={`${inputClass} resize-y`}
-            />
-          </div>
-
-          <div className="w-56">
-            <label className={labelClass}>Date Watched / Played</label>
-            <input
-              type="date"
-              value={dateWatched}
-              onChange={(e) => setDateWatched(e.target.value)}
-              required
-              className={inputClass}
-            />
-          </div>
+        {/* ── Date ── */}
+        <div className="py-6 flex items-center gap-4">
+          <label className="font-label uppercase tracking-widest text-xs text-outline shrink-0">
+            Date watched
+          </label>
+          <input
+            type="date"
+            value={dateWatched}
+            onChange={(e) => setDateWatched(e.target.value)}
+            className="bg-transparent border-0 border-b border-outline-variant text-on-surface-variant font-body text-sm focus:outline-none focus:border-primary pb-1 transition-colors"
+          />
         </div>
 
-        <div className="flex items-center gap-6 pt-4">
+        {/* ── Submit ── */}
+        <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <button
             type="submit"
-            disabled={submitting || !title.trim() || !body.trim()}
-            className="bg-primary text-on-primary font-label font-bold uppercase tracking-[0.2em] px-10 py-4 hover:scale-105 transition-transform duration-300 disabled:opacity-50 disabled:hover:scale-100"
+            disabled={submitting || !locked}
+            className="flex-1 sm:flex-none bg-primary text-on-primary font-label font-bold uppercase tracking-[0.2em] px-10 py-4 hover:scale-105 transition-transform duration-200 disabled:opacity-40 disabled:hover:scale-100 disabled:cursor-not-allowed"
           >
             {submitting ? 'Saving...' : 'Next: Place in List →'}
           </button>
           <button
             type="button"
             onClick={() => router.back()}
-            className="font-label uppercase tracking-widest text-xs text-outline hover:text-on-surface transition-colors"
+            className="font-label uppercase tracking-widest text-xs text-outline hover:text-on-surface transition-colors text-center py-4 sm:py-0"
           >
             Cancel
           </button>
         </div>
+        {!locked && (
+          <p className="pt-3 text-xs font-label uppercase tracking-widest text-outline/50">
+            Select a title above to continue
+          </p>
+        )}
       </form>
     </div>
   );
 }
 
-function InsertButton({ label, onClick, disabled }: {
-  label: string;
-  onClick: () => void;
+// ── Placement step ────────────────────────────────────────────────────────────
+
+function PlacementStep({
+  title,
+  typeLabel,
+  cover,
+  list,
+  totalCount,
+  submitting,
+  error,
+  onPlace,
+  onSkip,
+}: {
+  title: string;
+  typeLabel: string;
+  cover: string | null;
+  list: ListEntry[];
+  totalCount: number;
+  submitting: boolean;
+  error: string;
+  onPlace: (pos: number) => void;
+  onSkip: () => void;
+}) {
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  // hoverIndex = 0 means "above item 0" (position 1)
+  // hoverIndex = n means "below item n-1" (position n+1)
+
+  const isEmpty = list.length === 0;
+
+  if (isEmpty) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <div className="border-b border-outline-variant/20 bg-surface-container-lowest">
+          <div className="max-w-2xl mx-auto px-4 sm:px-8 py-8">
+            <p className="font-label uppercase tracking-[0.3em] text-xs text-secondary mb-2">
+              Step 2 of 2
+            </p>
+            <h1 className="text-3xl sm:text-4xl font-headline italic text-on-surface">
+              Your first {typeLabel}
+            </h1>
+          </div>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center px-4 text-center gap-6">
+          {cover && (
+            <img src={cover} alt="" className="w-24 object-cover opacity-80" style={{ height: '136px' }} />
+          )}
+          <div>
+            <p className="font-headline italic text-on-surface text-2xl mb-1">{title}</p>
+            <p className="font-label uppercase tracking-widest text-xs text-primary">#1 on your list</p>
+          </div>
+          <button
+            onClick={() => onPlace(1)}
+            disabled={submitting}
+            className="bg-primary text-on-primary font-label font-bold uppercase tracking-[0.2em] px-10 py-4 hover:scale-105 transition-transform duration-200 disabled:opacity-50"
+          >
+            {submitting ? 'Saving...' : 'Confirm →'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen">
+      {/* Sticky header */}
+      <div className="sticky top-0 z-10 border-b border-outline-variant/20 bg-background/95 backdrop-blur-sm">
+        <div className="max-w-2xl mx-auto px-4 sm:px-8 py-4 flex items-center gap-4">
+          {cover && (
+            <img src={cover} alt="" className="w-8 object-cover shrink-0" style={{ height: '44px' }} />
+          )}
+          <div className="flex-1 min-w-0">
+            <p className="font-label uppercase tracking-[0.3em] text-xs text-secondary">
+              Where does it go?
+            </p>
+            <p className="font-headline italic text-on-surface truncate">{title}</p>
+          </div>
+          <button
+            onClick={onSkip}
+            disabled={submitting}
+            className="shrink-0 font-label uppercase tracking-widest text-xs text-outline hover:text-primary transition-colors"
+          >
+            Add to bottom
+          </button>
+        </div>
+        {error && (
+          <div className="max-w-2xl mx-auto px-4 sm:px-8 pb-3">
+            <p className="text-error text-xs font-label">{error}</p>
+          </div>
+        )}
+      </div>
+
+      {/* Instructions */}
+      <div className="max-w-2xl mx-auto px-4 sm:px-8 pt-5 pb-2">
+        <p className="text-outline text-xs font-label uppercase tracking-widest">
+          Tap between two entries to insert — hover to preview
+        </p>
+      </div>
+
+      {/* List with insert zones */}
+      <div className="max-w-2xl mx-auto px-4 sm:px-8 pb-24">
+
+        {/* Insert above #1 */}
+        <InsertZone
+          position={1}
+          active={hoverIndex === 0}
+          onEnter={() => setHoverIndex(0)}
+          onLeave={() => setHoverIndex(null)}
+          onPlace={onPlace}
+          disabled={submitting}
+          newTitle={title}
+          newCover={cover}
+        />
+
+        {list.map((entry, index) => (
+          <div key={entry.id}>
+            {/* Existing entry */}
+            <div
+              className={`flex items-center gap-3 sm:gap-4 py-3 px-2 border-b border-outline-variant/10 transition-opacity ${
+                hoverIndex !== null ? 'opacity-40' : 'opacity-100'
+              }`}
+            >
+              <span className="font-mono text-secondary text-sm w-6 shrink-0 text-right">
+                {index + 1}
+              </span>
+              {entry.contentItem.coverImageUrl ? (
+                <img
+                  src={entry.contentItem.coverImageUrl}
+                  alt=""
+                  className="w-8 h-11 object-cover shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-11 bg-surface-container shrink-0" />
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="font-headline italic text-on-surface text-base truncate">
+                  {entry.contentItem.title}
+                </p>
+                <p className="text-outline text-xs font-label uppercase tracking-widest">
+                  {entry.contentItem.releaseYear}
+                </p>
+              </div>
+            </div>
+
+            {/* Insert zone after this entry */}
+            <InsertZone
+              position={index + 2}
+              active={hoverIndex === index + 1}
+              onEnter={() => setHoverIndex(index + 1)}
+              onLeave={() => setHoverIndex(null)}
+              onPlace={onPlace}
+              disabled={submitting}
+              newTitle={title}
+              newCover={cover}
+            />
+          </div>
+        ))}
+
+        {/* Skip to bottom */}
+        <div className="pt-8 text-center">
+          <button
+            onClick={onSkip}
+            disabled={submitting}
+            className="font-label uppercase tracking-widest text-xs text-outline hover:text-primary transition-colors"
+          >
+            Add at the bottom (#{totalCount}) →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Insert zone ───────────────────────────────────────────────────────────────
+
+function InsertZone({
+  position,
+  active,
+  onEnter,
+  onLeave,
+  onPlace,
+  disabled,
+  newTitle,
+  newCover,
+}: {
+  position: number;
+  active: boolean;
+  onEnter: () => void;
+  onLeave: () => void;
+  onPlace: (pos: number) => void;
   disabled: boolean;
+  newTitle: string;
+  newCover: string | null;
 }) {
   return (
     <button
-      onClick={onClick}
+      type="button"
+      onClick={() => onPlace(position)}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      onFocus={onEnter}
+      onBlur={onLeave}
       disabled={disabled}
-      className="w-full text-left px-4 py-2 text-xs font-label uppercase tracking-widest text-outline hover:text-primary hover:bg-surface-container transition-colors disabled:opacity-50 flex items-center gap-2"
+      className="w-full group focus:outline-none disabled:opacity-50"
+      aria-label={`Insert at position ${position}`}
     >
-      <span className="text-primary text-base leading-none">+</span>
-      {label}
+      {/* Collapsed: thin hit-target line */}
+      {!active && (
+        <div className="h-6 flex items-center px-2">
+          <div className="flex-1 h-px bg-transparent group-hover:bg-primary/30 transition-colors" />
+          <span className="mx-2 text-primary/0 group-hover:text-primary/50 font-label text-xs transition-colors">
+            + #{position}
+          </span>
+          <div className="flex-1 h-px bg-transparent group-hover:bg-primary/30 transition-colors" />
+        </div>
+      )}
+
+      {/* Expanded: ghost card showing where it will land */}
+      {active && (
+        <div className="py-1.5 px-2">
+          <div className="flex items-center gap-3 sm:gap-4 py-3 px-2 border border-primary/40 bg-primary/5">
+            <span className="font-mono text-primary text-sm w-6 shrink-0 text-right font-bold">
+              {position}
+            </span>
+            {newCover ? (
+              <img src={newCover} alt="" className="w-8 h-11 object-cover shrink-0 opacity-90" />
+            ) : (
+              <div className="w-8 h-11 bg-primary/10 shrink-0" />
+            )}
+            <div className="flex-1 min-w-0">
+              <p className="font-headline italic text-primary text-base truncate">{newTitle}</p>
+              <p className="font-label uppercase tracking-widest text-xs text-primary/60">
+                Tap to place here
+              </p>
+            </div>
+            <span className="material-symbols-outlined text-primary text-xl shrink-0">
+              arrow_downward
+            </span>
+          </div>
+        </div>
+      )}
     </button>
   );
 }

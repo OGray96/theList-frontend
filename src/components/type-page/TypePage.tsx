@@ -30,45 +30,47 @@ function truncateBody(body: string, chars = 140): string {
 }
 
 function ReviewCard({ review, showPosition = false }: { review: Review; showPosition?: boolean }) {
+  const router = useRouter();
   return (
-    <Link href={`/review/${review.id}`}>
-      <div className="group flex gap-4 py-5 border-b border-outline-variant/10 hover:bg-surface-container transition-colors px-3 -mx-3">
-        {review.contentItem.coverImageUrl && (
-          <img
-            src={review.contentItem.coverImageUrl}
-            alt=""
-            className="w-10 h-14 object-cover opacity-70 shrink-0 group-hover:opacity-100 transition-opacity"
-          />
-        )}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            {showPosition && review.listEntry && (
-              <span className="font-mono text-primary text-xs font-bold">
-                #{review.listEntry.position}
-              </span>
-            )}
-            <h4 className="font-headline italic text-on-surface text-lg leading-tight">
-              {review.contentItem.title}
-            </h4>
-          </div>
-          <p className="text-xs font-label uppercase tracking-widest text-outline mb-2">
-            <Link
-              href={`/${review.reviewer?.username}`}
-              className="hover:text-primary transition-colors"
-              onClick={(e) => e.stopPropagation()}
-            >
-              @{review.reviewer?.username}
-            </Link>
-            {' · '}{review.contentItem.releaseYear}
-          </p>
-          {review.body && (
-            <p className="text-on-surface-variant text-sm italic leading-relaxed">
-              &ldquo;{truncateBody(review.body)}&rdquo;
-            </p>
+    <div
+      className="group flex gap-4 py-5 border-b border-outline-variant/10 hover:bg-surface-container transition-colors px-3 -mx-3 cursor-pointer"
+      onClick={() => router.push(`/review/${review.id}`)}
+    >
+      {review.contentItem.coverImageUrl && (
+        <img
+          src={review.contentItem.coverImageUrl}
+          alt=""
+          className="w-10 h-14 object-cover opacity-70 shrink-0 group-hover:opacity-100 transition-opacity"
+        />
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 mb-1 flex-wrap">
+          {showPosition && review.listEntry && (
+            <span className="font-mono text-primary text-xs font-bold">
+              #{review.listEntry.position}
+            </span>
           )}
+          <h4 className="font-headline italic text-on-surface text-lg leading-tight">
+            {review.contentItem.title}
+          </h4>
         </div>
+        <p className="text-xs font-label uppercase tracking-widest text-outline mb-2">
+          <Link
+            href={`/${review.reviewer?.username}`}
+            className="hover:text-primary transition-colors"
+            onClick={(e) => e.stopPropagation()}
+          >
+            @{review.reviewer?.username}
+          </Link>
+          {' · '}{review.contentItem.releaseYear}
+        </p>
+        {review.body && (
+          <p className="text-on-surface-variant text-sm italic leading-relaxed">
+            &ldquo;{truncateBody(review.body)}&rdquo;
+          </p>
+        )}
       </div>
-    </Link>
+    </div>
   );
 }
 

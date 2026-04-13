@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Newsreader, Manrope } from 'next/font/google';
+import Script from 'next/script';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import Navbar from '@/components/layout/Navbar';
@@ -19,10 +20,45 @@ const manrope = Manrope({
   display: 'swap',
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://rank.ing';
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
+
 export const metadata: Metadata = {
-  title: 'theRank | Your rank is your rating',
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: 'theRank | Your rank is your rating',
+    template: '%s | theRank',
+  },
   description:
-    'A review site where your rank is your rating. No stars, no numbers — just where it lands.',
+    'A review site where your rank is your rating. No stars, no numbers — just where it lands in your list.',
+  keywords: ['film reviews', 'movie rankings', 'tv rankings', 'video game rankings', 'critics', 'ranked list'],
+  authors: [{ name: 'theRank' }],
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-snippet': -1,
+      'max-image-preview': 'large',
+      'max-video-preview': -1,
+    },
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'en_US',
+    url: siteUrl,
+    siteName: 'theRank',
+    title: 'theRank | Your rank is your rating',
+    description:
+      'A review site where your rank is your rating. No stars, no numbers — just where it lands in your list.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'theRank | Your rank is your rating',
+    description:
+      'A review site where your rank is your rating. No stars, no numbers — just where it lands in your list.',
+  },
 };
 
 export default function RootLayout({
@@ -39,6 +75,22 @@ export default function RootLayout({
         />
       </head>
       <body className="selection-theme">
+        {GA_ID && (
+          <>
+            <Script
+              src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
+              strategy="afterInteractive"
+            />
+            <Script id="google-analytics" strategy="afterInteractive">
+              {`
+                window.dataLayer = window.dataLayer || [];
+                function gtag(){dataLayer.push(arguments);}
+                gtag('js', new Date());
+                gtag('config', '${GA_ID}');
+              `}
+            </Script>
+          </>
+        )}
         <AuthProvider>
           <Navbar />
           <div className="pt-16">{children}</div>

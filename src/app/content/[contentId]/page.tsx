@@ -55,8 +55,10 @@ export default function ContentDetailPage() {
 
   const { contentItem, stats, entries } = data;
   const sortedEntries = [...entries].sort((a, b) => a.position - b.position);
-  const topEntry = sortedEntries[0];
-  const bottomEntry = sortedEntries[sortedEntries.length - 1];
+  const topEntry = sortedEntries.find((e) => e.review?.body) ?? sortedEntries[0];
+  const bottomEntry =
+    [...sortedEntries].reverse().find((e) => e.review?.body) ??
+    sortedEntries[sortedEntries.length - 1];
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-8 py-16">

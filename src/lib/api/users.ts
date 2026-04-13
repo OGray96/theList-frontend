@@ -9,8 +9,13 @@ export const usersApi = {
 
   getAll: () => api.get<User[]>('/users'),
 
+  getFeatured: () => api.get<User | null>('/users/featured'),
+
   setCritic: (username: string, isCritic: boolean) =>
     api.patch<{ user: User }>(`/users/${username}/critic`, { isCritic }),
+
+  setFeatured: (username: string, isFeatured: boolean) =>
+    api.patch<{ user: User }>(`/users/${username}/featured`, { isFeatured }),
 
   follow: (username: string) =>
     api.post<void>(`/users/${username}/follow`, {}),

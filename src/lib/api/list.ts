@@ -14,6 +14,9 @@ export const listApi = {
     return api.get<ListEntry[]>(`/list/${username}${qs ? `?${qs}` : ''}`);
   },
 
+  addToList: (contentItemId: string) =>
+    api.post<{ id: string }>('/reviews', { contentItemId }),
+
   reorder: (orderedEntryIds: string[]) =>
     api.patch<void>('/list/reorder', { orderedEntryIds }),
 

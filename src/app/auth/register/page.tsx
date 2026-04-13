@@ -61,7 +61,7 @@ export default function RegisterPage() {
             <label className={labelClass}>
               Username{' '}
               <span className="text-outline-variant normal-case tracking-normal">
-                (your list URL: therank.co/username)
+                (your list URL: therank.ing/username)
               </span>
             </label>
             <input

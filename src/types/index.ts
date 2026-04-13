@@ -28,6 +28,7 @@ export interface User {
   avatarUrl: string | null;
   isAdmin: boolean;
   isCritic: boolean;
+  isFeatured: boolean;
   createdAt: string;
 }
 

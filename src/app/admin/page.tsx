@@ -8,11 +8,12 @@ import { contentApi, ExternalResult } from '@/lib/api/content';
 import { usersApi } from '@/lib/api/users';
 import { getGenresForType } from '@/lib/genres';
 
-type Tab = 'content' | 'users';
+type Tab = 'content' | 'users' | 'import';
 
 const TAB_OPTIONS: { value: Tab; label: string }[] = [
   { value: 'content', label: 'Content' },
   { value: 'users', label: 'Users' },
+  { value: 'import', label: 'Import' },
 ];
 
 const TYPE_OPTIONS = [
@@ -59,6 +60,12 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+
+  // Import state
+  const [importRows, setImportRows] = useState<{ title: string; type: ContentType; year: number }[]>([]);
+  const [importStatus, setImportStatus] = useState<'idle' | 'preview' | 'running' | 'done'>('idle');
+  const [importProgress, setImportProgress] = useState(0);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
 
   useEffect(() => {
     if (!loading) {
@@ -112,6 +119,20 @@ export default function AdminPage() {
     try {
       const updated = await usersApi.setCritic(u.username, !u.isCritic);
       setUsers((prev) => prev.map((x) => (x.id === updated.user.id ? updated.user : x)));
+    } catch (err: any) {
+      setError(err.message || 'Failed to update user');
+    }
+  };
+
+  const handleToggleFeatured = async (u: User) => {
+    try {
+      const updated = await usersApi.setFeatured(u.username, !u.isFeatured);
+      // Clear isFeatured on all others since only one can be featured
+      setUsers((prev) =>
+        prev.map((x) =>
+          x.id === updated.user.id ? updated.user : { ...x, isFeatured: false },
+        ),
+      );
     } catch (err: any) {
       setError(err.message || 'Failed to update user');
     }
@@ -194,6 +215,77 @@ export default function AdminPage() {
         : [...f.genres, genre],
     }));
 
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      // Skip header row if first cell looks like a label
+      const startIdx = /^(title|name)/i.test(lines[0]) ? 1 : 0;
+      const typeMap: Record<string, ContentType> = {
+        movie: ContentType.MOVIE,
+        film: ContentType.MOVIE,
+        tv: ContentType.TV,
+        'tv show': ContentType.TV,
+        tvshow: ContentType.TV,
+        show: ContentType.TV,
+        series: ContentType.TV,
+        game: ContentType.VIDEO_GAME,
+        videogame: ContentType.VIDEO_GAME,
+        'video game': ContentType.VIDEO_GAME,
+      };
+      const rows: { title: string; type: ContentType; year: number }[] = [];
+      const errs: string[] = [];
+      for (let i = startIdx; i < lines.length; i++) {
+        const cols = lines[i].split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
+        const [rawTitle, rawType, rawYear] = cols;
+        if (!rawTitle) continue;
+        const resolvedType = typeMap[rawType?.toLowerCase()];
+        if (!resolvedType) {
+          errs.push(`Row ${i + 1}: unrecognised type "${rawType}" — use Movie, TV, or Game`);
+          continue;
+        }
+        const year = parseInt(rawYear);
+        if (!year || year < 1888 || year > new Date().getFullYear() + 5) {
+          errs.push(`Row ${i + 1}: invalid year "${rawYear}"`);
+          continue;
+        }
+        rows.push({ title: rawTitle, type: resolvedType, year });
+      }
+      setImportRows(rows);
+      setImportErrors(errs);
+      setImportStatus('preview');
+      setImportProgress(0);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const runImport = async () => {
+    setImportStatus('running');
+    setImportProgress(0);
+    const errs: string[] = [...importErrors];
+    for (let i = 0; i < importRows.length; i++) {
+      const row = importRows[i];
+      try {
+        await contentApi.create({
+          title: row.title,
+          type: row.type,
+          releaseYear: row.year,
+          genres: [],
+        });
+      } catch (err: any) {
+        errs.push(`"${row.title}": ${err.message || 'failed'}`);
+      }
+      setImportProgress(i + 1);
+    }
+    setImportErrors(errs);
+    setImportStatus('done');
+    await loadContent();
+  };
+
   const filteredContent = search.trim()
     ? content.filter((c) =>
         c.title.toLowerCase().includes(search.toLowerCase()),
@@ -252,6 +344,7 @@ export default function AdminPage() {
                 <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 pr-4 hidden md:table-cell">Username</th>
                 <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 pr-4 hidden md:table-cell">Joined</th>
                 <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 pr-4">Critic</th>
+                <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 pr-4 hidden lg:table-cell">Featured</th>
                 <th />
               </tr>
             </thead>
@@ -277,17 +370,34 @@ export default function AdminPage() {
                       {u.isCritic ? 'Yes' : 'No'}
                     </span>
                   </td>
+                  <td className="py-3 pr-4 hidden lg:table-cell">
+                    <span className={`font-label uppercase tracking-widest text-xs ${u.isFeatured ? 'text-secondary' : 'text-outline'}`}>
+                      {u.isFeatured ? 'Featured' : '—'}
+                    </span>
+                  </td>
                   <td className="py-3 text-right">
-                    <button
-                      onClick={() => handleToggleCritic(u)}
-                      className={`font-label uppercase tracking-widest text-xs transition-colors ${
-                        u.isCritic
-                          ? 'text-outline hover:text-error'
-                          : 'text-outline hover:text-primary'
-                      }`}
-                    >
-                      {u.isCritic ? 'Revoke Critic' : 'Make Critic'}
-                    </button>
+                    <div className="flex items-center justify-end gap-4">
+                      <button
+                        onClick={() => handleToggleCritic(u)}
+                        className={`font-label uppercase tracking-widest text-xs transition-colors ${
+                          u.isCritic
+                            ? 'text-outline hover:text-error'
+                            : 'text-outline hover:text-primary'
+                        }`}
+                      >
+                        {u.isCritic ? 'Revoke Critic' : 'Make Critic'}
+                      </button>
+                      <button
+                        onClick={() => handleToggleFeatured(u)}
+                        className={`font-label uppercase tracking-widest text-xs transition-colors ${
+                          u.isFeatured
+                            ? 'text-secondary hover:text-error'
+                            : 'text-outline hover:text-secondary'
+                        }`}
+                      >
+                        {u.isFeatured ? 'Unfeature' : 'Feature'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -357,78 +467,59 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>Type</label>
-              <select
-                value={form.type}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, type: e.target.value as ContentType, genres: [] }))
-                }
-                className={`${inputClass} appearance-none cursor-pointer`}
-              >
-                {TYPE_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelClass}>Release Year</label>
-              <input
-                type="number"
-                value={form.releaseYear}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, releaseYear: parseInt(e.target.value) }))
-                }
-                min={1888}
-                max={new Date().getFullYear() + 5}
-                className={inputClass}
-              />
-            </div>
-          </div>
-
           <div>
-            <label className={labelClass}>Genres</label>
-            <div className="flex flex-wrap gap-2">
-              {availableGenres.map((genre) => (
+            <label className={labelClass}>Type</label>
+            <div className="flex gap-2">
+              {TYPE_OPTIONS.map((o) => (
                 <button
-                  key={genre}
+                  key={o.value}
                   type="button"
-                  onClick={() => toggleGenre(genre)}
-                  className={`px-3 py-1.5 text-xs font-label uppercase tracking-widest border transition-colors ${
-                    form.genres.includes(genre)
+                  onClick={() => setForm((f) => ({ ...f, type: o.value as ContentType, genres: [] }))}
+                  className={`flex-1 py-3 font-label uppercase tracking-widest text-xs border transition-colors ${
+                    form.type === o.value
                       ? 'bg-primary border-primary text-on-primary'
                       : 'border-outline-variant text-outline hover:border-primary hover:text-primary'
                   }`}
                 >
-                  {genre}
+                  {o.label}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>Cover Image URL</label>
-              <input
-                type="url"
-                value={form.coverImageUrl}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, coverImageUrl: e.target.value }))
-                }
-                placeholder="https://..."
-                className={inputClass}
-              />
+          <div>
+            <label className={labelClass}>
+              Genres
+              {form.genres.length > 0 && (
+                <span className="ml-2 normal-case tracking-normal text-primary">
+                  {form.genres.length} selected
+                </span>
+              )}
+            </label>
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+              {availableGenres.map((genre) => {
+                const active = form.genres.includes(genre);
+                return (
+                  <button
+                    key={genre}
+                    type="button"
+                    onClick={() => toggleGenre(genre)}
+                    className={`relative flex items-center justify-between gap-1.5 px-3 py-2.5 text-xs font-label tracking-wide border transition-all ${
+                      active
+                        ? 'bg-primary/10 border-primary text-primary'
+                        : 'border-outline-variant/50 text-outline hover:border-outline hover:text-on-surface-variant'
+                    }`}
+                  >
+                    <span className="truncate">{genre}</span>
+                    {active && (
+                      <span className="material-symbols-outlined text-xs leading-none shrink-0" style={{ fontSize: '14px' }}>
+                        check
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            {form.coverImageUrl && (
-              <div className="flex items-end pb-1">
-                <img
-                  src={form.coverImageUrl}
-                  alt="Preview"
-                  className="h-24 w-16 object-cover opacity-80"
-                />
-              </div>
-            )}
           </div>
 
           <div>
@@ -549,6 +640,104 @@ export default function AdminPage() {
         )}
       </section>
       </>}
+
+      {activeTab === 'import' && (
+        <section>
+          <div className="mb-6">
+            <p className="text-on-surface-variant text-sm font-body mb-1">
+              Upload a CSV file with columns: <span className="font-mono text-on-surface">title, type, year</span>
+            </p>
+            <p className="text-outline text-xs font-label uppercase tracking-widest">
+              Type values: Movie, TV, Game — first row can be a header and will be skipped
+            </p>
+          </div>
+
+          {importStatus === 'idle' || importStatus === 'preview' ? (
+            <label className="inline-flex items-center gap-3 cursor-pointer bg-surface border border-outline-variant px-6 py-3 hover:border-primary transition-colors font-label uppercase tracking-widest text-xs text-outline hover:text-primary">
+              <span className="material-symbols-outlined text-base leading-none">upload_file</span>
+              Choose CSV file
+              <input type="file" accept=".csv,.txt" onChange={handleImportFile} className="sr-only" />
+            </label>
+          ) : null}
+
+          {importStatus === 'preview' && importRows.length > 0 && (
+            <div className="mt-8">
+              <div className="flex items-center justify-between mb-4">
+                <p className="font-label uppercase tracking-widest text-xs text-outline">
+                  {importRows.length} rows ready to import
+                </p>
+                <button
+                  onClick={runImport}
+                  className="bg-primary text-on-primary font-label font-bold uppercase tracking-[0.2em] px-8 py-3 hover:scale-105 transition-transform duration-300"
+                >
+                  Import All
+                </button>
+              </div>
+              <div className="border border-outline-variant/20 overflow-hidden max-h-96 overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-surface-container-high">
+                    <tr className="border-b border-outline-variant/20">
+                      <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 px-4">Title</th>
+                      <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 px-4">Type</th>
+                      <th className="text-left font-label uppercase tracking-widest text-xs text-outline py-3 px-4">Year</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importRows.map((row, i) => (
+                      <tr key={i} className="border-b border-outline-variant/10">
+                        <td className="py-2 px-4 text-on-surface-variant">{row.title}</td>
+                        <td className="py-2 px-4 text-outline font-label text-xs uppercase tracking-widest">{row.type}</td>
+                        <td className="py-2 px-4 text-outline">{row.year}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {importStatus === 'running' && (
+            <div className="mt-8">
+              <p className="font-label uppercase tracking-widest text-xs text-outline mb-3">
+                Importing {importProgress} / {importRows.length}…
+              </p>
+              <div className="w-full bg-surface-container h-1">
+                <div
+                  className="bg-primary h-1 transition-all duration-300"
+                  style={{ width: `${(importProgress / importRows.length) * 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {importStatus === 'done' && (
+            <div className="mt-8">
+              <p className="font-label uppercase tracking-widest text-xs text-primary mb-4">
+                Done — {importRows.length - importErrors.filter(e => !e.startsWith('Row')).length} items imported
+              </p>
+              <button
+                onClick={() => { setImportStatus('idle'); setImportRows([]); setImportErrors([]); }}
+                className="font-label uppercase tracking-widest text-xs text-outline hover:text-primary transition-colors"
+              >
+                Import another file
+              </button>
+            </div>
+          )}
+
+          {importErrors.length > 0 && (
+            <div className="mt-6 bg-error/10 border border-error/30 p-4">
+              <p className="font-label uppercase tracking-widest text-xs text-error mb-2">
+                {importErrors.length} {importErrors.length === 1 ? 'issue' : 'issues'}
+              </p>
+              <ul className="space-y-1">
+                {importErrors.map((e, i) => (
+                  <li key={i} className="text-error text-xs font-body">{e}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }
