@@ -8,12 +8,13 @@ import { contentApi, ExternalResult } from '@/lib/api/content';
 import { usersApi } from '@/lib/api/users';
 import { getGenresForType } from '@/lib/genres';
 
-type Tab = 'content' | 'users' | 'import';
+type Tab = 'content' | 'users' | 'import' | 'seed';
 
 const TAB_OPTIONS: { value: Tab; label: string }[] = [
   { value: 'content', label: 'Content' },
   { value: 'users', label: 'Users' },
   { value: 'import', label: 'Import' },
+  { value: 'seed', label: 'Seed' },
 ];
 
 const TYPE_OPTIONS = [
@@ -67,6 +68,11 @@ export default function AdminPage() {
   const [importProgress, setImportProgress] = useState(0);
   const [importErrors, setImportErrors] = useState<string[]>([]);
 
+  // Seed state
+  const [seedStatus, setSeedStatus] = useState<any>(null);
+  const [seedRunning, setSeedRunning] = useState(false);
+  const [seedResult, setSeedResult] = useState<any>(null);
+
   useEffect(() => {
     if (!loading) {
       if (!user) { router.replace('/auth/login'); return; }
@@ -80,6 +86,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (activeTab === 'users') loadUsers();
+    if (activeTab === 'seed') loadSeedStatus();
   }, [activeTab]);
 
   // External search for pre-fill
@@ -112,6 +119,33 @@ export default function AdminPage() {
       setUsers(items);
     } catch {
       setError('Failed to load users');
+    }
+  };
+
+  const loadSeedStatus = async () => {
+    try {
+      const data = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/admin/seed/status`, { credentials: 'include' });
+      setSeedStatus(await data.json());
+    } catch { /* ignore */ }
+  };
+
+  const runSeedBatch = async () => {
+    setSeedRunning(true);
+    setSeedResult(null);
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/admin/seed/run`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      setSeedResult(data);
+      await loadSeedStatus();
+    } catch {
+      setSeedResult({ error: 'Batch failed' });
+    } finally {
+      setSeedRunning(false);
     }
   };
 
@@ -736,6 +770,64 @@ export default function AdminPage() {
               </ul>
             </div>
           )}
+        </section>
+      )}
+
+      {activeTab === 'seed' && (
+        <section className="space-y-8">
+          <div>
+            <span className="font-label uppercase tracking-[0.3em] text-xs text-secondary mb-2 block">OMDb</span>
+            <h2 className="text-2xl font-headline italic text-on-surface">Seed Content</h2>
+            <p className="text-on-surface-variant text-sm font-body mt-2">
+              Each batch uses up to 950 of your 1,000 daily OMDb requests. Movies and TV shows are
+              imported with posters and deduplicated automatically.
+            </p>
+          </div>
+
+          {seedStatus && (
+            <div className="border border-outline-variant/20 p-6 space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {[
+                  { label: 'Total Inserted', value: seedStatus.totalInserted?.toLocaleString() ?? '—' },
+                  { label: 'Progress', value: `${seedStatus.percentComplete ?? 0}%` },
+                  { label: 'Cursor', value: `${seedStatus.cursor ?? 0} / ${seedStatus.totalCombinations ?? 0}` },
+                  { label: 'Last Run', value: seedStatus.lastRunAt ? new Date(seedStatus.lastRunAt).toLocaleDateString() : 'Never' },
+                ].map(({ label, value }) => (
+                  <div key={label}>
+                    <p className="font-label uppercase tracking-widest text-xs text-outline mb-1">{label}</p>
+                    <p className="font-headline italic text-on-surface text-xl">{value}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="w-full bg-surface-container h-1">
+                <div
+                  className="bg-primary h-1 transition-all duration-500"
+                  style={{ width: `${seedStatus.percentComplete ?? 0}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {seedResult && !seedResult.error && (
+            <div className="bg-primary/10 border border-primary/30 p-4 text-sm font-body text-on-surface">
+              Batch complete — <strong>{seedResult.inserted}</strong> new titles added,{' '}
+              <strong>{seedResult.skipped}</strong> already existed,{' '}
+              <strong>{seedResult.requests}</strong> requests used.
+            </div>
+          )}
+          {seedResult?.error && (
+            <div className="bg-error/10 border border-error/30 p-4 text-sm font-body text-error">
+              {seedResult.error}
+            </div>
+          )}
+
+          <button
+            onClick={runSeedBatch}
+            disabled={seedRunning}
+            className="bg-primary text-on-primary font-label font-bold uppercase tracking-[0.2em] text-xs px-8 py-4 hover:scale-105 transition-transform duration-200 disabled:opacity-50 disabled:hover:scale-100"
+          >
+            {seedRunning ? 'Running batch… (takes ~2 mins)' : 'Run Batch (950 requests)'}
+          </button>
         </section>
       )}
     </div>
